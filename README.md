@@ -44,8 +44,8 @@ plugin marketplace (answer `y`, then choose a scope; user is first).
 
 | You want | Run |
 |---|---|
-| **The status line**, with its ASCII mascot | `/plugin install compact-statusline --marketplace Aypex-agent/claude-compact-statusline` |
-| **Status line + clawd-meter** | `/plugin install clawd-meter --marketplace Aypex-agent/claude-compact-statusline` |
+| **The status line**, with its ASCII mascot | `/plugin install compact-statusline --marketplace sittingonagate/claude-compact-statusline` |
+| **Status line + clawd-meter** | `/plugin install clawd-meter --marketplace sittingonagate/claude-compact-statusline` |
 | **clawd-meter on top of an installed status line** | the same `clawd-meter` line: the status line is its dependency, already there |
 
 From a shell, the same with `claude plugin install …` in place of `/plugin install …`.
@@ -68,7 +68,7 @@ shows the band (`PHONE_SL_FACE=1` keeps it).
 
 ```sh
 curl -fsSLo ~/.claude/statusline/compact.py \
-  https://raw.githubusercontent.com/Aypex-agent/claude-compact-statusline/main/compact.py
+  https://raw.githubusercontent.com/sittingonagate/claude-compact-statusline/main/compact.py
 ```
 
 Then point Claude Code at it in `~/.claude/settings.json`:

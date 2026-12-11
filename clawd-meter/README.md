@@ -71,7 +71,7 @@ clawd-meter lives in the [claude-compact-statusline](../) marketplace and depend
 status line, which it installs too. At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install clawd-meter --marketplace Aypex-agent/claude-compact-statusline
+/plugin install clawd-meter --marketplace sittingonagate/claude-compact-statusline
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user is first).
