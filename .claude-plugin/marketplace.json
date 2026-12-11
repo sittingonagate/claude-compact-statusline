@@ -1,6 +1,6 @@
 {
   "name": "compact-statusline",
-  "owner": { "name": "Aypex-agent" },
+  "owner": { "name": "sittingonagate" },
   "description": "A compact boxed status line for Claude Code, and clawd-meter, a pixel-art context mascot that sits above the prompt.",
   "plugins": [
     {

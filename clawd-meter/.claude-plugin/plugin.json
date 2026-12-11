@@ -4,11 +4,11 @@
   "description": "Pixel-art fan mascot above the prompt that changes with how full the context window is",
   "types": "./types/index.d.ts",
   "author": {
-    "name": "Aypex-agent"
+    "name": "sittingonagate"
   },
   "license": "MIT",
   "dependencies": [
     "compact-statusline"
   ],
-  "repository": "https://github.com/Aypex-agent/claude-compact-statusline"
+  "repository": "https://github.com/sittingonagate/claude-compact-statusline"
 }
