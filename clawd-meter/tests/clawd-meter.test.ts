@@ -71,6 +71,8 @@ test('the uncle barges in once at 33%, talks, and leaves', async ($, on) => {
   await fill($, 34)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined() // still stumbling
   await clock.advance(3000)
+  expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined() // here, staring, silent
+  await clock.advance(5000)
   expect(await ui.find({ type: 'Text', text: /34% already\. wrap up soon/ })).toBeDefined()
   await clock.advance(20_000)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined()
@@ -78,7 +80,7 @@ test('the uncle barges in once at 33%, talks, and leaves', async ($, on) => {
   await clock.advance(3000)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined() // not again
   await fill($, 61)
-  await clock.advance(3000)
+  await clock.advance(8000)
   expect(await ui.find({ type: 'Text', text: /I SAID wrap it up/ })).toBeDefined()
 })
 
@@ -89,7 +91,7 @@ test('a fresh context arms him again', async ($, on) => {
   await clock.advance(30_000)
   await fill($, 5)
   await fill($, 35)
-  await clock.advance(3000)
+  await clock.advance(8000)
   const ui = await $.ui.mount({ ...corner(), surface: 'terminal' } as never)
   expect(await ui.find({ type: 'Text', text: /35% already/ })).toBeDefined()
 })
@@ -126,7 +128,7 @@ test('/crab hides, stays hidden, comes back, and shows moods off', async ($, on)
   await clock.advance(10_000)
   expect(await ui.find({ type: 'Text', text: 'my context runneth over.' })).toBeUndefined()
   await $.command.run({ command: 'crab', args: 'uncle' } as never)
-  await clock.advance(3000)
+  await clock.advance(8000)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeDefined()
   const usage = await $.command.run({ command: 'crab', args: 'banana' } as never)
   expect(usage.text).toMatch(/^Usage/)
@@ -161,4 +163,18 @@ test('the status box folds on a short screen, and the uncle barges into it', asy
   await clock.advance(500)
   expect(await draw(BOX, 16)).toBe('(°﹃°) *hic* wrap up soon, kid')
   expect(await draw('mine', 16)).toBe('mine')
+})
+
+test('he gets his line out however few rows there are to float in', async ($, on) => {
+  const { clock } = stubs(on)
+  await start($)
+  await fill($, 34)
+  await clock.advance(8000)
+  for (const [floatRows, floatColumns] of [[30, 110], [9, 110], [8, 45], [7, 45], [6, 110], [5, 110], [4, 110]]) {
+    const ui = await $.ui.mount({ ...corner({ floatRows, floatColumns }), surface: 'terminal' } as never)
+    expect(await ui.find({ type: 'Text', text: /34% already/ })).toBeDefined()
+    await ui.unmount()
+  }
+  const said = await $.command.run({ command: 'crab', args: 'room' } as never)
+  expect(said.text).toMatch(/4 rows by 110 columns/)
 })

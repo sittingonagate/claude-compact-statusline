@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import {
-  DEFAULT_WRAP, PREVIEW, SAY_MS, STAY_MS, STEP_MS, WALK_IN, WALK_OUT,
-  contextRow, human, isOurs, levelOf, moodNamed, moodOf, nudgeFor, runsOf,
+  DEFAULT_WRAP, PREVIEW, SAY_MS, STARE_MS, STEP_MS, TALK_MS, WALK_IN, WALK_OUT,
+  contextRow, human, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
 } from './scenes'
 import { BANDS, PALETTE, SPRITES, type Band } from './sprites'
 
@@ -15,7 +15,6 @@ const nudged = atom({ plugin: 'clawd-meter', key: 'nudged' } as const, 0)
 const CRAB_W = 12
 const CRAB_H = 4
 const LABEL_H = 1 // under him in the desktop app, which has no status line to say it
-const BUBBLE_H = 6 // up to four lines and a border
 // Under this many rows (a phone with its keyboard up) the crab steps out and the
 // status line folds to one row. compact.py uses the same number.
 const SHORT_ROWS = 24
@@ -36,6 +35,7 @@ let uncleOn = true
 let shortRows = SHORT_ROWS
 let hidden = false
 let act: Act | undefined
+let room = 'not drawn yet' // what the corner was last offered, for /crab room
 let stopAct: (() => void) | undefined
 
 function plain(md: string): string {
@@ -61,15 +61,16 @@ function say($: EngineInterface, text: string, ms: number, band?: Band) {
   stopAct = () => timer.cancel()
 }
 
-/** He stumbles in, has his say, and stumbles off. */
+/** He stumbles in, stares, has his say, and stumbles off. */
 function uncle($: EngineInterface, text: string, short: string) {
   endAct($)
-  const stay = Math.round(STAY_MS / STEP_MS)
+  const stare = WALK_IN.length + Math.round(STARE_MS / STEP_MS)
+  const leave = stare + Math.round(TALK_MS / STEP_MS)
   let step = 0
   const frame = () => {
-    const out = step - WALK_IN.length - stay
+    const out = step - leave
     if (step < WALK_IN.length) show($, { kind: 'uncle', text, short, gap: WALK_IN[step] ?? 1, talks: false })
-    else if (step === WALK_IN.length) show($, { kind: 'uncle', text, short, gap: 1, talks: true })
+    else if (step === stare) show($, { kind: 'uncle', text, short, gap: 1, talks: true })
     else if (out >= WALK_OUT.length) return endAct($)
     else if (out >= 0) show($, { kind: 'uncle', text, short, gap: WALK_OUT[out] ?? 22, talks: false })
     step += 1
@@ -150,6 +151,7 @@ export const register: Register = on => {
     const word = e.args.trim().toLowerCase()
     const p = await read($, percent)
     const mood = moodNamed(word)
+    if (word === 'room') return { text: `The crab has ${room}.` }
     if (word && word !== 'uncle' && !mood) {
       return { text: `Usage: /crab hides or shows him. /crab ${BANDS.join(', ')} or uncle shows one off.` }
     }
@@ -176,6 +178,7 @@ export const register: Register = on => {
   // The corner: a crab floating over the bottom right of the conversation, moving nothing.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     const { maxColumns, floatRows, floatColumns } = e.props
+    room = `${floatRows} rows by ${floatColumns} columns to float in, ${maxColumns} columns beside the prompt (${e.surface})`
     if (hidden) return next(e)
     if (e.surface === 'terminal' && (e.viewport?.rows ?? shortRows) < shortRows) return next(e)
     // The desktop app has an empty margin beside the message box: stand in it when it fits.
@@ -234,25 +237,32 @@ export const register: Register = on => {
     const alone = !!visitor && !inMargin && spare < 1
     const gap = visitor ? Math.max(0, Math.min(visitor.gap, spare)) : 0
     const line = now?.kind === 'say' ? now.text : visitor?.talks ? visitor.text : undefined
-    const bubbleW = Math.min(30, floatColumns)
-    const roomy = floatRows >= tall + BUBBLE_H
+    const figures = (visitor ? CRAB_W + gap : 0) + (inMargin || alone ? 0 : CRAB_W)
+    const spot = line
+      ? placeBubble(line, { rows: floatRows - (figures ? tall : 0), columns: floatColumns },
+        { rows: floatRows, columns: figures ? floatColumns - figures : 0 })
+      : undefined
     const stage = !inMargin || visitor || line
     const cell = inMargin ? resident : null
+    const bubble = spot ? (
+      <Box borderStyle="round" borderColor={visitor ? 'warning' : mood.color} paddingX={1} width={spot.width} flexShrink={0}>
+        <Text maxLines={spot.lines}>{line}</Text>
+      </Box>
+    ) : null
     if (!stage || (inMargin && floatColumns < CRAB_W)) return <Box mono width={CRAB_W}>{cell}</Box>
 
     return (
       <Box mono width={inMargin ? CRAB_W : 0}>
         {cell}
         <Box position="absolute" anchor="above" right={0} flexDirection="column" alignItems="flex-end">
-          {line && roomy ? (
-            <Box borderStyle="round" borderColor={visitor ? 'warning' : mood.color} paddingX={1} width={bubbleW}>
-              <Text maxLines={4}>{line}</Text>
+          {spot?.place === 'above' ? bubble : null}
+          <Box flexDirection="row" alignItems="flex-end">
+            {spot?.place === 'beside' ? bubble : null}
+            <Box flexDirection="row" alignItems="flex-start" flexShrink={0}>
+              {visitor ? crab('dumb', '(°﹃°)') : null}
+              {visitor && gap > 0 ? <Box width={gap} height={1} /> : null}
+              {inMargin || alone ? null : resident}
             </Box>
-          ) : null}
-          <Box flexDirection="row" alignItems="flex-start">
-            {visitor ? crab('dumb', '(°﹃°)') : null}
-            {visitor && gap > 0 ? <Box width={gap} height={1} /> : null}
-            {inMargin || alone ? null : resident}
           </Box>
         </Box>
       </Box>

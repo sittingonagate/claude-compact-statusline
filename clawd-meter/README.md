@@ -28,7 +28,7 @@ He needs Claude Code 2.1.331 or later, and in a terminal, fullscreen rendering (
 ## The uncle
 
 When a turn ends with the context past **33%**, the `dumb` mascot stumbles in from the left,
-tells the resident one to wrap up before he ends up the same way, and stumbles off. He is back,
+stares at the resident one for a while, tells him to wrap up before he ends up the same way, and stumbles off. He is back,
 less patient, at 60% and 75%. At 90% the resident *is* him, and says so himself. Each happens
 once per conversation, and a fresh context starts the count again. On a short terminal he barges
 into the status line instead.
@@ -40,6 +40,7 @@ into the status line instead.
 | `/crab` | Hides him, or brings him back. Remembered across sessions; hidden, he doesn't nudge. |
 | `/crab sharp`, `coasting`, `foggy`, `cooked`, `dumb` | Shows that mood for a few seconds |
 | `/crab uncle` | Calls the uncle in |
+| `/crab room` | Says how much room he is given, for when something does not show |
 | `/ask <question>` | A side question while Claude keeps working, answered in the conversation. It forks the session at low effort and counts toward your usage. |
 
 Nothing else here calls a model. For a watcher that points out what you may have missed, turn on

@@ -65,13 +65,51 @@ export function nudgeFor(level: number, p: number): Nudge {
 export const WALK_IN = [22, 21, 19, 20, 17, 15, 16, 13, 11, 12, 9, 7, 8, 5, 3, 4, 2, 1]
 export const WALK_OUT = [2, 1, 3, 5, 4, 7, 9, 8, 11, 14, 13, 17, 20, 22]
 export const STEP_MS = 140
-export const STAY_MS = 12_000
+export const STARE_MS = 4_500 // he looks the kid over before he says a word
+export const TALK_MS = 10_000
 export const SAY_MS = 9_000
 
 export function human(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1000) return `${Math.round(n / 1000)}k`
   return String(n)
+}
+
+// ── the speech bubble ─────────────────────────────────────────────────────
+/** How many rows `text` takes at `width`, breaking between words. */
+export function linesAt(text: string, width: number): number {
+  let lines = 1
+  let used = 0
+  for (const word of text.split(' ')) {
+    const need = used ? used + 1 + word.length : word.length
+    if (used && need > width) {
+      lines += 1
+      used = word.length
+    } else used = need
+  }
+  return lines
+}
+
+export type Bubble = { place: 'above' | 'beside'; width: number; lines: number }
+
+/**
+ * Where a bubble goes, given the rows free over the figures and the columns free to
+ * their left: above if the whole text fits, else beside, else wherever more of it
+ * shows. Undefined when there is no room to say anything.
+ */
+export function placeBubble(text: string, above: { rows: number; columns: number }, beside: { rows: number; columns: number }): Bubble | undefined {
+  const spots: Array<Bubble & { fits: boolean; holds: number }> = []
+  for (const [place, room, widest] of [['above', above, 46], ['beside', beside, 44]] as const) {
+    const lines = Math.min(4, room.rows - 2)
+    const max = Math.min(widest, room.columns)
+    if (lines < 1 || max < 16) continue
+    // The narrowest box that holds it, so it reads as a bubble and not a banner.
+    let width = Math.min(30, max)
+    while (width < max && linesAt(text, width - 4) > lines) width += 1
+    spots.push({ place, width, lines, fits: linesAt(text, width - 4) <= lines, holds: (width - 4) * lines })
+  }
+  const best = spots.find(s => s.fits) ?? spots.sort((a, b) => b.holds - a.holds)[0]
+  return best && { place: best.place, width: best.width, lines: best.lines }
 }
 
 // ── pixels ────────────────────────────────────────────────────────────────
