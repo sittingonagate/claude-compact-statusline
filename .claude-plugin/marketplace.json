@@ -1,7 +1,7 @@
 {
   "name": "compact-statusline",
   "owner": { "name": "sittingonagate" },
-  "description": "A compact boxed status line for Claude Code, and clawd-meter, a pixel-art context mascot that sits above the prompt.",
+  "description": "A compact boxed status line for Claude Code, and clawd-meter, a pixel-art context mascot that stands in the corner.",
   "plugins": [
     {
       "name": "compact-statusline",
@@ -11,7 +11,7 @@
     {
       "name": "clawd-meter",
       "source": "./clawd-meter",
-      "description": "Pixel-art mascot, context trend, turn activity and a speech bubble above the prompt; installs compact-statusline too"
+      "description": "Pixel-art context mascot in the corner, with an uncle who says when to wrap up; installs compact-statusline too"
     }
   ]
 }

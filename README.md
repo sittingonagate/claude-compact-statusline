@@ -1,8 +1,8 @@
 # claude-compact-statusline
 
 A compact, boxed status line for [Claude Code](https://claude.com/claude-code), and an
-optional upgrade, [clawd-meter](clawd-meter/): a pixel-art mascot above the prompt
-with a context trend, turn activity and a speech bubble. The status line is one Python
+optional upgrade, [clawd-meter](clawd-meter/): a pixel-art mascot in the corner of the
+conversation, whose uncle barges in when it is time to wrap up. The status line is one Python
 file, standard library only, no Nerd Font required.
 
 ![clawd-meter's five moods](clawd-meter/assets/preview.png)
@@ -22,7 +22,18 @@ servers, so what is armed is always in view. Every row is laid out for a narrow 
 terminal first and only spreads out when there is room, so the same file
 works in a 48-column phone terminal and a wide desktop terminal.
 
+On a terminal under 24 rows (a phone with its keyboard up) the box folds to one row:
+
+```
+█████░░░░░░░░░  37% 371k/1.0M sharp (^‿^)
+```
+
+It folds or opens the next time Claude Code runs it, such as when a message arrives;
+clawd-meter also folds it the moment the height changes.
+
 ## The scale
+
+The percentage is of the model's whole context window, whether or not auto-compact is on.
 
 The context bar is labelled by how much headroom the model has left:
 
@@ -62,7 +73,7 @@ writes. `COMPACT_STATUSLINE_MANAGE=0` turns this off. After uninstalling, remove
 `statusLine` entry yourself.
 
 With clawd-meter enabled, the status line hides its ASCII face, since the pixel mascot
-shows the band (`PHONE_SL_FACE=1` keeps it).
+shows the band (`PHONE_SL_FACE=1` keeps it). Folded, it shows the face either way.
 
 ### By hand, without the plugin system
 
@@ -108,6 +119,7 @@ All optional, set in the environment the status line command runs in
 | `PHONE_SL_THEME_FILE` | Omarchy's | Path to a `colors.toml` to take colours from |
 | `PHONE_SL_MARGIN` | `4`     | Columns left free for Claude Code's own indent      |
 | `PHONE_SL_FACE`   | auto    | `0` hides the face and keeps just the word; `1` keeps it. Unset, it hides while clawd-meter is enabled |
+| `PHONE_SL_SHORT_ROWS` | `24` | Fold to one row on a terminal with fewer rows than this; `0` never folds |
 | `PHONE_SL_TOOL_ROWS` | `2`  | Max rows for the plugin and MCP list; `0` hides it  |
 
 ## Origin

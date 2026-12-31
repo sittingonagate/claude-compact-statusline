@@ -15,6 +15,9 @@ $PHONE_SL_MARGIN (default 4) leaves room for Claude Code's indent.
 $PHONE_SL_FACE=0 hides the face next to the context band word, =1 keeps it;
 unset, it is hidden when the clawd-meter plugin is enabled (its pixel mascot
 shows the band instead).
+$PHONE_SL_SHORT_ROWS (default 24): on a terminal with fewer rows than this (a
+phone with its keyboard up), the box folds to the context row alone; 0 never
+folds. The height comes from $LINES, which Claude Code sets.
 $PHONE_SL_TOOL_ROWS (default 2) caps the rows listing enabled plugins and
 project MCP servers; 0 hides them.
 
@@ -102,6 +105,12 @@ def term_width():
     except OSError:
         pass
     return 48
+
+
+def is_short():
+    """Whether the terminal is too short to spend five to seven rows on the box."""
+    lines, limit = os.environ.get("LINES", ""), os.environ.get("PHONE_SL_SHORT_ROWS", "24")
+    return lines.isdigit() and limit.isdigit() and 0 < int(lines) < int(limit)
 
 
 def vis_len(s):
@@ -272,6 +281,22 @@ def context_from_transcript(path):
     return None
 
 
+def folded_row(width, pct, used, size, colour, word, face):
+    """Everything on one row: bar, percent, counts, word, face. The word goes
+    first when it is tight, then the counts, then the face."""
+    head = f"{colour}{pct:>3}%{RST}"
+    counts = f" {GREY}{human(used)}/{human(size)}{RST}" if used is not None else ""
+    label = f" {colour}{word}{RST}"
+    mug = f" {colour}{face}{RST}" if face else ""
+    for extra in (counts + label + mug, counts + mug, mug, ""):
+        bar_w = width - vis_len(head + extra) - 1
+        if bar_w >= 10:
+            break
+    bar_w = max(4, min(bar_w, 40))
+    filled = round(bar_w * pct / 100)
+    return f"{colour}{'█' * filled}{GREY}{'░' * (bar_w - filled)}{RST} {head}{extra}"
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -302,13 +327,21 @@ def main():
                 + cu.get("cache_creation_input_tokens", 0))
     if used is None and data.get("transcript_path"):
         used = context_from_transcript(data["transcript_path"])
-    if pct is None and used is not None:
+    # used_percentage counts against the auto-compact window when that is on, so
+    # measure the whole window here: it matches the counts printed beside it.
+    if used is not None and size:
         pct = used * 100 / size
     pct = max(0, min(100, round(pct or 0)))
     colour, word, face = next((c, w, f) for lim, c, w, f in BANDS if pct < lim)
     face_env = os.environ.get("PHONE_SL_FACE", "")
-    if face_env == "0" or (face_env != "1" and "clawd-meter" in active_tools(ws.get("project_dir") or cwd)):
+    short = is_short()
+    # folded, the face stays: clawd-meter's crab steps out on a short screen too
+    if face_env == "0" or (not short and face_env != "1" and "clawd-meter" in active_tools(ws.get("project_dir") or cwd)):
         face = ""
+
+    if short:
+        print(folded_row(W, pct, used, size, colour, word, face))
+        return
 
     # ── row 1: top border with model and clock ─────────────────────────
     title = f" {BACCENT}{model}{RST}{GREY} "
