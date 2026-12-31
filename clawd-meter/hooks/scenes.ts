@@ -51,13 +51,31 @@ export type Nudge = { says: string; short: string; uncle: boolean }
 
 /**
  * What crossing `level` says. The uncle is the `dumb` crab, in from the future to
- * warn the sharp one. From 90 the resident crab is him, so nobody barges in.
+ * warn the sharp one: not his real uncle, until he is. From 90 the resident crab is
+ * him, so nobody barges in. Lines stay under two rows of 42 columns.
  */
 export function nudgeFor(level: number, p: number): Nudge {
-  if (level >= 90) return { says: `${p}%. told you. we're the same guy now. wrap up.`, short: 'told you. wrap up.', uncle: false }
-  if (level >= 75) return { says: `${p}%. *hic* welcome to the family, kid. wrap up, start fresh.`, short: '*hic* wrap up, start fresh', uncle: true }
-  if (level >= 60) return { says: `${p}%?! I SAID wrap it up. you know what happens at 75? *hic* ...me neither.`, short: '*hic* I SAID wrap it up', uncle: true }
-  return { says: `*hic* hey. kid. ${p}% already. wrap up soon or you'll end up like me.`, short: '*hic* wrap up soon, kid', uncle: true }
+  if (level >= 90) return { says: `told you. *hic* ${p}%. we're the same guy now. wrap it up.`, short: 'told you. wrap it up.', uncle: false }
+  if (level >= 75) return { says: `alright, he's my REAL nephew now. *hic* ${p}%. wrap it up, start fresh.`, short: "*hic* he's my REAL nephew now", uncle: true }
+  if (level >= 60) return { says: `${p}%?! I SAID wrap it up. know what happens at 75? *hic* ...me neither.`, short: '*hic* I SAID wrap it up', uncle: true }
+  return { says: `he ain't my REAL nephew. *hic* but kid, ${p}%. wrap up or you'll end up like me.`, short: '*hic* wrap up soon, kid', uncle: true }
+}
+
+export type Brushoff = { says: string; short: string; peeks: boolean }
+
+/** What he says when he is called with nothing wrong, walking in or peeking round the edge. */
+export function brushoffs(p: number): Brushoff[] {
+  const fine = "*hic* you're fine. go away"
+  return [
+    p < 1
+      ? { says: "0%?! you ain't even DONE nothin' yet. *hic* quit hollerin' for me.", short: fine, peeks: false }
+      : { says: `${p}%. you got me up for ${p}%. *hic* you're fine. leave me alone.`, short: fine, peeks: false },
+    { says: "hey. HEY. keep it down out there. *hic* I'm doin' stuff.", short: '*hic* keep it DOWN', peeks: true },
+    { says: "for the record, I ain't his real uncle. I'm just him, later. *hic* he's fine.", short: fine, peeks: false },
+    { says: "what. ...no. *hic* ask somebody whose brain still works.", short: '*hic* ask somebody else', peeks: true },
+    { says: "look at him. all smiley. remembers EVERYTHING. *hic* makes me sick.", short: fine, peeks: false },
+    { says: "is it an emergency? *hic* then I ain't home.", short: "*hic* I ain't home", peeks: true },
+  ]
 }
 
 // ── the uncle's walk ──────────────────────────────────────────────────────
@@ -65,8 +83,12 @@ export function nudgeFor(level: number, p: number): Nudge {
 export const WALK_IN = [22, 21, 19, 20, 17, 15, 16, 13, 11, 12, 9, 7, 8, 5, 3, 4, 2, 1]
 export const WALK_OUT = [2, 1, 3, 5, 4, 7, 9, 8, 11, 14, 13, 17, 20, 22]
 export const STEP_MS = 140
+// Columns of him showing as he leans in from the right edge, and back out.
+export const PEEK_IN = [2, 4, 2, 4, 6]
+export const PEEK_OUT = [4, 2]
 export const STARE_MS = 4_500 // he looks the kid over before he says a word
 export const TALK_MS = 10_000
+export const PEEK_MS = 6_000
 export const SAY_MS = 9_000
 
 export function human(n: number): string {

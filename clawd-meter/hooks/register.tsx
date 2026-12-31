@@ -2,10 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import {
-  DEFAULT_WRAP, PREVIEW, SAY_MS, STARE_MS, STEP_MS, TALK_MS, WALK_IN, WALK_OUT,
-  contextRow, human, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
+  DEFAULT_WRAP, PEEK_IN, PEEK_MS, PEEK_OUT, PREVIEW, SAY_MS, STARE_MS, STEP_MS, TALK_MS, WALK_IN, WALK_OUT,
+  brushoffs, contextRow, human, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
 } from './scenes'
-import { BANDS, PALETTE, SPRITES, type Band } from './sprites'
+import { BANDS, PALETTE, PEEK, SPRITES, type Band } from './sprites'
 
 const percent = atom({ plugin: 'clawd-meter', key: 'percent' } as const, 0)
 const tokens = atom({ plugin: 'clawd-meter', key: 'tokens' } as const, 0)
@@ -28,8 +28,10 @@ const ASK_PROMPT = (q: string) =>
 type Act =
   | { kind: 'say'; text: string; band?: Band }
   | { kind: 'uncle'; text: string; short: string; gap: number; talks: boolean }
+  | { kind: 'peek'; text: string; short: string; shows: number; talks: boolean }
 
 let mode: 'image' | 'cells' = 'cells'
+let calls = 0 // times he was called with nothing wrong, to go round his lines
 let wrapAt = DEFAULT_WRAP
 let uncleOn = true
 let shortRows = SHORT_ROWS
@@ -73,6 +75,24 @@ function uncle($: EngineInterface, text: string, short: string) {
     else if (step === stare) show($, { kind: 'uncle', text, short, gap: 1, talks: true })
     else if (out >= WALK_OUT.length) return endAct($)
     else if (out >= 0) show($, { kind: 'uncle', text, short, gap: WALK_OUT[out] ?? 22, talks: false })
+    step += 1
+  }
+  frame()
+  const timer = $.clock.every(STEP_MS, frame)
+  stopAct = () => timer.cancel()
+}
+
+/** He leans in from the right edge, shoving the crab over, complains, and is gone. */
+function peek($: EngineInterface, text: string, short: string) {
+  endAct($)
+  const leave = PEEK_IN.length + Math.round(PEEK_MS / STEP_MS)
+  let step = 0
+  const frame = () => {
+    const out = step - leave
+    if (step < PEEK_IN.length) show($, { kind: 'peek', text, short, shows: PEEK_IN[step] ?? 6, talks: false })
+    else if (step === PEEK_IN.length + 3) show($, { kind: 'peek', text, short, shows: 6, talks: true })
+    else if (out >= PEEK_OUT.length) return endAct($)
+    else if (out >= 0) show($, { kind: 'peek', text, short, shows: PEEK_OUT[out] ?? 2, talks: false })
     step += 1
   }
   frame()
@@ -161,8 +181,11 @@ export const register: Register = on => {
         await $.store.set('hidden', false)
       }
       if (word === 'uncle') {
-        const said = nudgeFor(wrapAt || DEFAULT_WRAP, p)
-        uncle($, said.says, said.short)
+        const level = levelOf(p, wrapAt || DEFAULT_WRAP)
+        const lines = brushoffs(p)
+        const said = level ? { ...nudgeFor(level, p), peeks: false } : lines[calls++ % lines.length]
+        if (said?.peeks) peek($, said.says, said.short)
+        else if (said) uncle($, said.says, said.short)
       } else if (mood) say($, PREVIEW[mood.band], SAY_MS, mood.band)
       else endAct($)
 
@@ -194,14 +217,16 @@ export const register: Register = on => {
     const now = act
     const mood = (now?.kind === 'say' && now.band && moodNamed(now.band)) || moodOf(p)
 
-    const crab = (band: Band, face: string): RenderElement => {
+    // `cols` draws only his left part, for peeking round the edge.
+    const crab = (band: Band, face: string, cols = CRAB_W): RenderElement => {
       if (mode === 'image' && 'Image' in ui && e.surface === 'terminal') {
         const { Image } = ui
-        return <Image source={{ png: SPRITES[band].png }} columns={CRAB_W} rows={4} alt={face} />
+        const png = cols < CRAB_W ? PEEK[cols] : SPRITES[band].png
+        if (png) return <Image source={{ png }} columns={cols} rows={4} alt={face} />
       }
       return (
-        <Box flexDirection="column" width={CRAB_W} height={4} flexShrink={0}>
-          {runsOf(SPRITES[band].rows, PALETTE).map((line, y) => (
+        <Box flexDirection="column" width={cols} height={4} flexShrink={0}>
+          {runsOf(SPRITES[band].rows.map(r => r.slice(0, cols)), PALETTE).map((line, y) => (
             <Box key={`y${y}`} height={1}>
               {line.map((r, x) => {
                 const id = `x${x}`
@@ -233,19 +258,20 @@ export const register: Register = on => {
     // Who is on stage above the prompt, right to left: the crab (unless he stands in the
     // margin), then the uncle if there is room for two; if not, he takes the crab's place.
     const visitor = now?.kind === 'uncle' ? now : undefined
+    const peeker = now?.kind === 'peek' ? now : undefined
     const spare = floatColumns - CRAB_W * (inMargin ? 1 : 2)
     const alone = !!visitor && !inMargin && spare < 1
     const gap = visitor ? Math.max(0, Math.min(visitor.gap, spare)) : 0
-    const line = now?.kind === 'say' ? now.text : visitor?.talks ? visitor.text : undefined
-    const figures = (visitor ? CRAB_W + gap : 0) + (inMargin || alone ? 0 : CRAB_W)
+    const line = now?.kind === 'say' ? now.text : visitor?.talks ? visitor.text : peeker?.talks ? peeker.text : undefined
+    const figures = (visitor ? CRAB_W + gap : 0) + (peeker?.shows ?? 0) + (inMargin || alone ? 0 : CRAB_W)
     const spot = line
       ? placeBubble(line, { rows: floatRows - (figures ? tall : 0), columns: floatColumns },
         { rows: floatRows, columns: figures ? floatColumns - figures : 0 })
       : undefined
-    const stage = !inMargin || visitor || line
+    const stage = !inMargin || visitor || peeker || line
     const cell = inMargin ? resident : null
     const bubble = spot ? (
-      <Box borderStyle="round" borderColor={visitor ? 'warning' : mood.color} paddingX={1} width={spot.width} flexShrink={0}>
+      <Box borderStyle="round" borderColor={visitor || peeker ? 'warning' : mood.color} paddingX={1} width={spot.width} flexShrink={0}>
         <Text maxLines={spot.lines}>{line}</Text>
       </Box>
     ) : null
@@ -261,7 +287,8 @@ export const register: Register = on => {
             <Box flexDirection="row" alignItems="flex-start" flexShrink={0}>
               {visitor ? crab('dumb', '(°﹃°)') : null}
               {visitor && gap > 0 ? <Box width={gap} height={1} /> : null}
-              {inMargin || alone ? null : resident}
+              {inMargin || alone || (peeker && floatColumns < CRAB_W + peeker.shows) ? null : resident}
+              {peeker ? crab('dumb', ' ', peeker.shows) : null}
             </Box>
           </Box>
         </Box>
@@ -275,7 +302,7 @@ export const register: Register = on => {
     const rows = e.viewport?.rows ?? shortRows
     const { text } = e.props
     if (rows >= shortRows || !isOurs(text)) return next(e)
-    if (act?.kind === 'uncle') {
+    if (act?.kind === 'uncle' || act?.kind === 'peek') {
       return next({ ...e, props: { ...e.props, text: `\u001b[33m(°﹃°) ${act.short}\u001b[0m` } })
     }
     const row = contextRow(text)

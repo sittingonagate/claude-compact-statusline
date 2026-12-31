@@ -215,6 +215,13 @@ def main():
         ts.append(f"  {b}: {{\n    png: '{base64.b64encode(big).decode()}',\n"
                   f"    rows: {phone_rows(g12)},\n  }},")
 
+    # the uncle peeking round the right edge: his left 2, 4 and 6 columns
+    peek = []
+    for cols in (2, 4, 6):
+        part = Grid(cols * 2, 16)
+        part.px = [row[:cols * 2] for row in grids24["dumb"].px]
+        peek.append(f"  {cols}: '{base64.b64encode(png_bytes(rgba_rows(part, 8))).decode()}',")
+
     # preview: top row 24x16 x8, bottom row 12x8 x16, on a dark backdrop
     bg = (0x05, 0x07, 0x0D, 255)
     pad, cw = 16, 192
@@ -235,7 +242,9 @@ def main():
     body = ("export const PALETTE: Record<string, string> = {\n" + pal + "\n}\n"
             "export const BANDS = ['sharp', 'coasting', 'foggy', 'cooked', 'dumb'] as const\n"
             "export type Band = (typeof BANDS)[number]\n"
-            "export const SPRITES: Record<Band, { png: string; rows: string[] }> = {\n" + "\n".join(ts) + "\n}\n")
+            "export const SPRITES: Record<Band, { png: string; rows: string[] }> = {\n" + "\n".join(ts) + "\n}\n"
+            "/** The left 2, 4 and 6 columns of the dumb sprite, as PNGs. */\n"
+            "export const PEEK: Record<number, string> = {\n" + "\n".join(peek) + "\n}\n")
     (ROOT / "hooks" / "sprites.ts").write_text(header + body)
     print("wrote", len(BANDS), "sprites;", (ROOT / "hooks" / "sprites.ts").stat().st_size, "bytes of sprites.ts")
 

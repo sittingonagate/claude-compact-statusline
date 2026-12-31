@@ -39,7 +39,7 @@ into the status line instead.
 |---|---|
 | `/crab` | Hides him, or brings him back. Remembered across sessions; hidden, he doesn't nudge. |
 | `/crab sharp`, `coasting`, `foggy`, `cooked`, `dumb` | Shows that mood for a few seconds |
-| `/crab uncle` | Calls the uncle in |
+| `/crab uncle` | Calls the uncle in. With nothing wrong he brushes you off, sometimes without coming all the way in; past the wrap point he means it. |
 | `/crab room` | Says how much room he is given, for when something does not show |
 | `/ask <question>` | A side question while Claude keeps working, answered in the conversation. It forks the session at low effort and counts toward your usage. |
 

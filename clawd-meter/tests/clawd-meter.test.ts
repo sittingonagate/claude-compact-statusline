@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { brushoffs, linesAt, nudgeFor } from '../hooks/scenes'
+
 const view = {} as never
 const corner = (over: Record<string, unknown> = {}, rows = 40) => ({
   plugin: 'clawd-meter',
@@ -73,7 +75,7 @@ test('the uncle barges in once at 33%, talks, and leaves', async ($, on) => {
   await clock.advance(3000)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined() // here, staring, silent
   await clock.advance(5000)
-  expect(await ui.find({ type: 'Text', text: /34% already\. wrap up soon/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /34%\. wrap up or you'll end up like me/ })).toBeDefined()
   await clock.advance(20_000)
   expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined()
   await fill($, 36)
@@ -93,7 +95,7 @@ test('a fresh context arms him again', async ($, on) => {
   await fill($, 35)
   await clock.advance(8000)
   const ui = await $.ui.mount({ ...corner(), surface: 'terminal' } as never)
-  expect(await ui.find({ type: 'Text', text: /35% already/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /kid, 35%/ })).toBeDefined()
 })
 
 test('without the uncle the crab says it himself; WRAP=0 says nothing', async ($, on) => {
@@ -129,7 +131,7 @@ test('/crab hides, stays hidden, comes back, and shows moods off', async ($, on)
   expect(await ui.find({ type: 'Text', text: 'my context runneth over.' })).toBeUndefined()
   await $.command.run({ command: 'crab', args: 'uncle' } as never)
   await clock.advance(8000)
-  expect(await ui.find({ type: 'Text', text: /hic/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /you got me up for 10%/ })).toBeDefined()
   const usage = await $.command.run({ command: 'crab', args: 'banana' } as never)
   expect(usage.text).toMatch(/^Usage/)
 })
@@ -172,9 +174,54 @@ test('he gets his line out however few rows there are to float in', async ($, on
   await clock.advance(8000)
   for (const [floatRows, floatColumns] of [[30, 110], [9, 110], [8, 45], [7, 45], [6, 110], [5, 110], [4, 110]]) {
     const ui = await $.ui.mount({ ...corner({ floatRows, floatColumns }), surface: 'terminal' } as never)
-    expect(await ui.find({ type: 'Text', text: /34% already/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /kid, 34%/ })).toBeDefined()
     await ui.unmount()
   }
   const said = await $.command.run({ command: 'crab', args: 'room' } as never)
   expect(said.text).toMatch(/4 rows by 110 columns/)
+})
+
+test('called with nothing wrong he brushes you off, walking in or peeking', async ($, on) => {
+  const { clock } = stubs(on)
+  await start($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...corner({ floatRows: 8 }), surface } as never)
+    for (const { says } of brushoffs(0)) {
+      if (surface === 'desktop') continue
+      await $.command.run({ command: 'crab', args: 'uncle' } as never)
+      await clock.advance(1300)
+      await ui.find({ type: 'Text', text: 'mid-scene' })
+      if (!(await ui.find({ type: 'Text', text: says }))) await clock.advance(6700)
+      expect(await ui.find({ type: 'Text', text: says })).toBeDefined()
+      await clock.advance(20_000)
+      expect(await ui.find({ type: 'Text', text: /hic/ })).toBeUndefined()
+    }
+    await $.command.run({ command: 'crab', args: 'uncle' } as never)
+    await $.command.run({ command: 'crab', args: 'uncle' } as never)
+    await clock.advance(1300)
+    expect(await ui.find({ type: 'Text', text: /keep it down/ })).toBeDefined()
+    await clock.advance(20_000)
+    for (let i = 0; i < 4; i++) await $.command.run({ command: 'crab', args: 'uncle' } as never)
+    await clock.advance(30_000)
+    await ui.unmount()
+  }
+})
+
+test('called when it is time to wrap up, he says so', async ($, on) => {
+  const { clock } = stubs(on)
+  await start($)
+  await fill($, 62)
+  await clock.advance(30_000)
+  await $.command.run({ command: 'crab', args: 'uncle' } as never)
+  await clock.advance(8000)
+  const ui = await $.ui.mount({ ...corner({ floatRows: 8 }), surface: 'terminal' } as never)
+  expect(await ui.find({ type: 'Text', text: /I SAID wrap it up/ })).toBeDefined()
+})
+
+test('every line fits two rows, the least a usual terminal gives him', async () => {
+  const lines = [...[0, 9, 32].flatMap(p => brushoffs(p)), ...[34, 62, 78, 95].map(p => nudgeFor(p, p))]
+  for (const { says, short } of lines) {
+    expect(linesAt(says, 42) <= 2 ? 'fits' : says).toBe('fits')
+    expect(short.length <= 34 ? 'fits' : short).toBe('fits')
+  }
 })
