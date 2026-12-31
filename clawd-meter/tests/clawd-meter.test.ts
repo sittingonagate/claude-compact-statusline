@@ -131,7 +131,7 @@ test('/crab hides, stays hidden, comes back, and shows moods off', async ($, on)
   expect(await ui.find({ type: 'Text', text: 'my context runneth over.' })).toBeUndefined()
   await $.command.run({ command: 'crab', args: 'uncle' } as never)
   await clock.advance(8000)
-  expect(await ui.find({ type: 'Text', text: /you got me up for 10%/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /you got me up for THIS/ })).toBeDefined()
   const usage = await $.command.run({ command: 'crab', args: 'banana' } as never)
   expect(usage.text).toMatch(/^Usage/)
 })
@@ -186,7 +186,7 @@ test('called with nothing wrong he brushes you off, walking in or peeking', asyn
   await start($)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...corner({ floatRows: 8 }), surface } as never)
-    for (const { says } of brushoffs(0)) {
+    for (const { says } of brushoffs(0, 33)) {
       if (surface === 'desktop') continue
       await $.command.run({ command: 'crab', args: 'uncle' } as never)
       await clock.advance(1300)
@@ -219,9 +219,18 @@ test('called when it is time to wrap up, he says so', async ($, on) => {
 })
 
 test('every line fits two rows, the least a usual terminal gives him', async () => {
-  const lines = [...[0, 9, 32].flatMap(p => brushoffs(p)), ...[34, 62, 78, 95].map(p => nudgeFor(p, p))]
+  const lines = [...[0, 9, 32].flatMap(p => brushoffs(p, 33)), ...[34, 62, 78, 95].map(p => nudgeFor(p, p))]
   for (const { says, short } of lines) {
     expect(linesAt(says, 42) <= 2 ? 'fits' : says).toBe('fits')
     expect(short.length <= 34 ? 'fits' : short).toBe('fits')
+  }
+})
+
+test('he gives no percentage until ten short of the wrap point', async () => {
+  for (const wrap of [33, 50]) {
+    for (let p = 1; p < wrap; p++) {
+      const precise = brushoffs(p, wrap).some(b => /\d/.test(b.says + b.short))
+      expect(`${p} ${precise}`).toBe(`${p} ${p >= wrap - 10}`)
+    }
   }
 })

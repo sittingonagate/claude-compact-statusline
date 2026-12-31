@@ -63,13 +63,26 @@ export function nudgeFor(level: number, p: number): Nudge {
 
 export type Brushoff = { says: string; short: string; peeks: boolean }
 
-/** What he says when he is called with nothing wrong, walking in or peeking round the edge. */
-export function brushoffs(p: number): Brushoff[] {
+/** How close to the wrap point the fill must be before he bothers to read it. */
+export const BOTHERS_AT = 10
+
+/**
+ * What he says when he is called with nothing wrong, walking in or peeking round the
+ * edge. On purpose, he gives no percentage until it is within BOTHERS_AT of `wrap`.
+ */
+export function brushoffs(p: number, wrap: number): Brushoff[] {
   const fine = "*hic* you're fine. go away"
+  if (p >= 1 && p >= wrap - BOTHERS_AT) {
+    return [
+      { says: `${p}%. *hic* it's fine. I ain't worried. ...are YOU worried?`, short: `*hic* ${p}%. it's fine`, peeks: false },
+      { says: `...${p}%? *hic* nah, don't get up. I'll come to you.`, short: `*hic* ${p}%. I'll come to you`, peeks: true },
+      { says: `${p}%. *hic* I remember ${p}%. had all my marbles at ${p}%.`, short: `*hic* I remember ${p}%`, peeks: false },
+    ]
+  }
   return [
     p < 1
       ? { says: "0%?! you ain't even DONE nothin' yet. *hic* quit hollerin' for me.", short: fine, peeks: false }
-      : { says: `${p}%. you got me up for ${p}%. *hic* you're fine. leave me alone.`, short: fine, peeks: false },
+      : { says: "you got me up for THIS? *hic* you're fine. leave me alone.", short: fine, peeks: false },
     { says: "hey. HEY. keep it down out there. *hic* I'm doin' stuff.", short: '*hic* keep it DOWN', peeks: true },
     { says: "for the record, I ain't his real uncle. I'm just him, later. *hic* he's fine.", short: fine, peeks: false },
     { says: "what. ...no. *hic* ask somebody whose brain still works.", short: '*hic* ask somebody else', peeks: true },

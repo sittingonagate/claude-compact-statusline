@@ -182,7 +182,7 @@ export const register: Register = on => {
       }
       if (word === 'uncle') {
         const level = levelOf(p, wrapAt || DEFAULT_WRAP)
-        const lines = brushoffs(p)
+        const lines = brushoffs(p, wrapAt || DEFAULT_WRAP)
         const said = level ? { ...nudgeFor(level, p), peeks: false } : lines[calls++ % lines.length]
         if (said?.peeks) peek($, said.says, said.short)
         else if (said) uncle($, said.says, said.short)

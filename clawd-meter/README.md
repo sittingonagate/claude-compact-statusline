@@ -33,6 +33,12 @@ less patient, at 60% and 75%. At 90% the resident *is* him, and says so himself.
 once per conversation, and a fresh context starts the count again. On a short terminal he barges
 into the status line instead.
 
+**He won't tell you the percentage, and that is not a bug.** Called while everything is fine, he
+can't be bothered to look: you get a brushoff and no number. He starts reading it out ten points
+short of the first nudge, so from 23% with the default of 33%. At a flat 0% he makes an
+exception, because he is offended. For the real figure at any time, look at the status line,
+or under the mascot in the desktop app.
+
 ## Commands
 
 | Command | Does |
