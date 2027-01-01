@@ -2,7 +2,8 @@
 
 A compact, boxed status line for [Claude Code](https://claude.com/claude-code), and an
 optional upgrade, [clawd-meter](clawd-meter/): a pixel-art mascot in the corner of the
-conversation, whose uncle barges in when it is time to wrap up. The status line is one Python
+conversation, whose uncle barges in when it is time to wrap up. In the desktop app, which has
+no status line, it draws dials for context, cache and plan limits. The status line is one Python
 file, standard library only, no Nerd Font required.
 
 ![clawd-meter's five moods](clawd-meter/assets/preview.png)

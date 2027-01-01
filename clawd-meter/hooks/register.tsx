@@ -3,9 +3,13 @@ import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import {
   DEFAULT_WRAP, PEEK_IN, PEEK_MS, PEEK_OUT, PREVIEW, SAY_MS, STARE_MS, STEP_MS, TALK_MS, WALK_IN, WALK_OUT,
-  brushoffs, contextRow, human, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
+  brushoffs, contextRow, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
 } from './scenes'
 import { BANDS, PALETTE, PEEK, SPRITES, type Band } from './sprites'
+import {
+  CRAB_PX, PX_PER_CELL, cacheDial, contextDial, crabPicture, dialsPicture, limitDials, visitPicture,
+  type Picture, type Visit,
+} from './strip'
 
 const percent = atom({ plugin: 'clawd-meter', key: 'percent' } as const, 0)
 const tokens = atom({ plugin: 'clawd-meter', key: 'tokens' } as const, 0)
@@ -14,10 +18,13 @@ const nudged = atom({ plugin: 'clawd-meter', key: 'nudged' } as const, 0)
 // ── sizes, in cells ───────────────────────────────────────────────────────
 const CRAB_W = 12
 const CRAB_H = 4
-const LABEL_H = 1 // under him in the desktop app, which has no status line to say it
 // Under this many rows (a phone with its keyboard up) the crab steps out and the
 // status line folds to one row. compact.py uses the same number.
 const SHORT_ROWS = 24
+// The strip in the apps, in pixels.
+const GAP_PX = 16
+const STAGE_PX = 300 // a visit needs this much to be worth watching
+const STAGE_MAX_PX = 560
 
 const ASK_PROMPT = (q: string) =>
   'Side question from the user, asked with /ask while you keep working. Answer it directly from ' +
@@ -36,7 +43,14 @@ let wrapAt = DEFAULT_WRAP
 let uncleOn = true
 let shortRows = SHORT_ROWS
 let hidden = false
+let dials = true
+let moves = true
 let act: Act | undefined
+let actNo = 0
+let began: Promise<number> | undefined // when it did, for a strip drawn part way through
+let inTerminal = false // a terminal has drawn the corner, so a visit needs its every step
+let ticker: { cancel(): void } | undefined // keeps the strip's clocks honest
+let visit: { act: number; width: number; resident: Band; picture: Picture } | undefined
 let room = 'not drawn yet' // what the corner was last offered, for /crab room
 let stopAct: (() => void) | undefined
 
@@ -44,20 +58,28 @@ function plain(md: string): string {
   return md.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim()
 }
 
-function show($: EngineInterface, next: Act | undefined) {
+/** Sets the scene. A `step` of a visit is a terminal's alone: the strip plays it by itself. */
+function show($: EngineInterface, next: Act | undefined, step = false) {
   act = next
-  $.ui.invalidate('ui.render')
+  if (!step || inTerminal) $.ui.invalidate('ui.render')
 }
 
 function endAct($: EngineInterface) {
   stopAct?.()
   stopAct = undefined
+  visit = undefined
   show($, undefined)
+}
+
+function begin($: EngineInterface) {
+  endAct($)
+  actNo += 1
+  began = $.clock.now()
 }
 
 /** The crab says `text` for `ms`, wearing `band`'s face if one is named. */
 function say($: EngineInterface, text: string, ms: number, band?: Band) {
-  endAct($)
+  begin($)
   show($, { kind: 'say', text, band })
   const timer = $.clock.after(ms, () => endAct($))
   stopAct = () => timer.cancel()
@@ -65,16 +87,16 @@ function say($: EngineInterface, text: string, ms: number, band?: Band) {
 
 /** He stumbles in, stares, has his say, and stumbles off. */
 function uncle($: EngineInterface, text: string, short: string) {
-  endAct($)
+  begin($)
   const stare = WALK_IN.length + Math.round(STARE_MS / STEP_MS)
   const leave = stare + Math.round(TALK_MS / STEP_MS)
   let step = 0
   const frame = () => {
     const out = step - leave
-    if (step < WALK_IN.length) show($, { kind: 'uncle', text, short, gap: WALK_IN[step] ?? 1, talks: false })
-    else if (step === stare) show($, { kind: 'uncle', text, short, gap: 1, talks: true })
+    if (step < WALK_IN.length) show($, { kind: 'uncle', text, short, gap: WALK_IN[step] ?? 1, talks: false }, step > 0)
+    else if (step === stare) show($, { kind: 'uncle', text, short, gap: 1, talks: true }, true)
     else if (out >= WALK_OUT.length) return endAct($)
-    else if (out >= 0) show($, { kind: 'uncle', text, short, gap: WALK_OUT[out] ?? 22, talks: false })
+    else if (out >= 0) show($, { kind: 'uncle', text, short, gap: WALK_OUT[out] ?? 22, talks: false }, true)
     step += 1
   }
   frame()
@@ -84,15 +106,15 @@ function uncle($: EngineInterface, text: string, short: string) {
 
 /** He leans in from the right edge, shoving the crab over, complains, and is gone. */
 function peek($: EngineInterface, text: string, short: string) {
-  endAct($)
+  begin($)
   const leave = PEEK_IN.length + Math.round(PEEK_MS / STEP_MS)
   let step = 0
   const frame = () => {
     const out = step - leave
-    if (step < PEEK_IN.length) show($, { kind: 'peek', text, short, shows: PEEK_IN[step] ?? 6, talks: false })
-    else if (step === PEEK_IN.length + 3) show($, { kind: 'peek', text, short, shows: 6, talks: true })
+    if (step < PEEK_IN.length) show($, { kind: 'peek', text, short, shows: PEEK_IN[step] ?? 6, talks: false }, step > 0)
+    else if (step === PEEK_IN.length + 3) show($, { kind: 'peek', text, short, shows: 6, talks: true }, true)
     else if (out >= PEEK_OUT.length) return endAct($)
-    else if (out >= 0) show($, { kind: 'peek', text, short, shows: PEEK_OUT[out] ?? 2, talks: false })
+    else if (out >= 0) show($, { kind: 'peek', text, short, shows: PEEK_OUT[out] ?? 2, talks: false }, true)
     step += 1
   }
   frame()
@@ -116,6 +138,7 @@ export const register: Register = on => {
     uncleOn = (await $.env.get('CLAWD_METER_UNCLE')) !== '0'
     const short = Number((await $.env.get('CLAWD_METER_SHORT_ROWS')) || SHORT_ROWS)
     shortRows = Number.isFinite(short) && short >= 0 ? short : SHORT_ROWS
+    moves = (await $.env.get('CLAWD_METER_MOTION')) !== '0'
 
     await $.command.register({
       name: 'ask',
@@ -126,10 +149,11 @@ export const register: Register = on => {
     await $.command.register({
       name: 'crab',
       description: 'Hide or show the mascot, preview a mood, or call the uncle in',
-      argumentHint: `[${BANDS.join(' | ')} | uncle]`,
+      argumentHint: `[${BANDS.join(' | ')} | uncle | dials]`,
       immediate: true,
     })
     hidden = (await $.store.get('hidden')) === true
+    dials = (await $.store.get('dials')) !== false
     const { context } = await $.session.usage()
     if (context.percent !== undefined) {
       const p = context.percent
@@ -143,6 +167,7 @@ export const register: Register = on => {
   // Raised after each turn of the main conversation, so a nudge lands between turns.
   on('session.measure', async ($, e, next) => {
     const result = await next(e)
+    if (ticker) $.ui.invalidate('ui.render') // the strip is up: its cache and limits moved
     const p = e.context.percent
     if (p === undefined) return result
     await update($, percent, () => p)
@@ -172,8 +197,15 @@ export const register: Register = on => {
     const p = await read($, percent)
     const mood = moodNamed(word)
     if (word === 'room') return { text: `The crab has ${room}.` }
+    if (word === 'dials') {
+      dials = !dials
+      await $.store.set('dials', dials)
+      $.ui.invalidate('ui.render')
+
+      return dials ? {} : { text: 'The dials are hidden. /crab dials brings them back.' }
+    }
     if (word && word !== 'uncle' && !mood) {
-      return { text: `Usage: /crab hides or shows him. /crab ${BANDS.join(', ')} or uncle shows one off.` }
+      return { text: `Usage: /crab hides or shows him. /crab ${BANDS.join(', ')} or uncle shows one off. /crab dials is for the apps.` }
     }
     if (word || hidden) {
       if (hidden) {
@@ -198,29 +230,71 @@ export const register: Register = on => {
     return { text: 'The crab is hiding. /crab brings him back.' }
   })
 
-  // The corner: a crab floating over the bottom right of the conversation, moving nothing.
-  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    const { maxColumns, floatRows, floatColumns } = e.props
-    room = `${floatRows} rows by ${floatColumns} columns to float in, ${maxColumns} columns beside the prompt (${e.surface})`
-    if (hidden) return next(e)
-    if (e.surface === 'terminal' && (e.viewport?.rows ?? shortRows) < shortRows) return next(e)
-    // The desktop app has an empty margin beside the message box: stand in it when it fits.
-    const inMargin = e.surface !== 'terminal' && maxColumns >= CRAB_W
-    const labelled = e.surface !== 'terminal'
-    const tall = CRAB_H + (labelled ? LABEL_H : 0)
-    if (!inMargin && (floatRows < tall || floatColumns < CRAB_W)) return next(e)
+  // The apps: a strip over the message box, dials on the left and the crab on the right.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface === 'terminal' || e.props.hasSurvey || (hidden && !dials)) return next(e)
+    const { bodyColumns, maxRows } = e.props
+    room = `a strip ${bodyColumns} columns wide, ${maxRows} rows at most (${e.surface})`
+    // Time passes on two of the dials whether or not anything happens.
+    ticker ??= $.clock.every(60_000, () => $.ui.invalidate('ui.render'))
 
-    const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Svg } = $.ui.resolve(e)
     const p = await read($, percent)
     const used = await read($, tokens)
+    const usage = await $.session.usage()
+    const now = await $.clock.now()
+    const width = Math.floor(bodyColumns * PX_PER_CELL)
+    const left = dials
+      ? dialsPicture([contextDial(p, used, wrapAt), cacheDial(usage.promptCache, now), ...limitDials(usage.rateLimits, now)])
+      : undefined
+    const draw = (key: string, pic: Picture, scale: number) => (
+      <Svg key={key} source={pic.source} alt={pic.alt} width={Math.floor(pic.width * scale)} height={Math.floor(pic.height * scale)} />
+    )
+
+    const resident = moodOf(p).band
+    let right: Picture | undefined
+    let alone = false // a visit on a narrow screen has the strip to itself
+    if (!hidden && act) {
+      const beside = width - (left ? left.width + GAP_PX : 0)
+      alone = !!left && beside < STAGE_PX
+      const stage = Math.floor(Math.min(STAGE_MAX_PX, Math.max(alone ? width : beside, CRAB_PX)) / 3) * 3 // whole sprite pixels
+      // One picture for the whole visit: a new one would start him over.
+      if (visit?.act !== actNo || visit.width !== stage || visit.resident !== resident) {
+        const shown: Visit = { kind: act.kind, text: act.text, band: (act.kind === 'say' && act.band) || resident }
+        visit = { act: actNo, width: stage, resident, picture: visitPicture(shown, resident, stage, moves, now - ((await began) ?? now)) }
+      }
+      right = visit.picture
+    } else if (!hidden) right = crabPicture(resident, moves)
+
+    const wide = (left && !alone ? left.width + GAP_PX : 0) + (right?.width ?? 0)
+    const scale = Math.min(1, width / wide)
+
+    return (
+      <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" width={bodyColumns}>
+        {left && !alone ? draw('dials', left, scale) : <Box />}
+        {right ? draw('crab', right, scale) : null}
+      </Box>
+    )
+  })
+
+  // The corner, in a terminal: a crab floating over the bottom right of the conversation,
+  // moving nothing.
+  on('ui.render', { component: 'BesidePrompt', surface: 'terminal' }, async ($, e, next) => {
+    const { floatRows, floatColumns } = e.props
+    inTerminal = true
+    room = `${floatRows} rows by ${floatColumns} columns to float in (terminal)`
+    if (hidden || (e.viewport?.rows ?? shortRows) < shortRows) return next(e)
+    if (floatRows < CRAB_H || floatColumns < CRAB_W) return next(e)
+
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Image } = ui
+    const p = await read($, percent)
     const now = act
     const mood = (now?.kind === 'say' && now.band && moodNamed(now.band)) || moodOf(p)
 
     // `cols` draws only his left part, for peeking round the edge.
     const crab = (band: Band, face: string, cols = CRAB_W): RenderElement => {
-      if (mode === 'image' && 'Image' in ui && e.surface === 'terminal') {
-        const { Image } = ui
+      if (mode === 'image') {
         const png = cols < CRAB_W ? PEEK[cols] : SPRITES[band].png
         if (png) return <Image source={{ png }} columns={cols} rows={4} alt={face} />
       }
@@ -245,41 +319,28 @@ export const register: Register = on => {
       )
     }
 
-    const resident = (
-      <Box flexDirection="column" width={CRAB_W} alignItems="center" flexShrink={0}>
-        {crab(mood.band, mood.face)}
-        {labelled ? (
-          // Over the conversation it needs a solid ground; in the margin nothing is behind it.
-          <Text color={mood.color} bold inverse={!inMargin} wrap="truncate">{used > 0 ? `${p}% ${human(used)}` : `${p}%`}</Text>
-        ) : null}
-      </Box>
-    )
+    const resident = crab(mood.band, mood.face)
 
-    // Who is on stage above the prompt, right to left: the crab (unless he stands in the
-    // margin), then the uncle if there is room for two; if not, he takes the crab's place.
+    // Who is on stage above the prompt, right to left: the crab, then the uncle if there
+    // is room for two; if not, he takes the crab's place.
     const visitor = now?.kind === 'uncle' ? now : undefined
     const peeker = now?.kind === 'peek' ? now : undefined
-    const spare = floatColumns - CRAB_W * (inMargin ? 1 : 2)
-    const alone = !!visitor && !inMargin && spare < 1
+    const spare = floatColumns - CRAB_W * 2
+    const alone = !!visitor && spare < 1
     const gap = visitor ? Math.max(0, Math.min(visitor.gap, spare)) : 0
     const line = now?.kind === 'say' ? now.text : visitor?.talks ? visitor.text : peeker?.talks ? peeker.text : undefined
-    const figures = (visitor ? CRAB_W + gap : 0) + (peeker?.shows ?? 0) + (inMargin || alone ? 0 : CRAB_W)
+    const figures = (visitor ? CRAB_W + gap : 0) + (peeker?.shows ?? 0) + (alone ? 0 : CRAB_W)
     const spot = line
-      ? placeBubble(line, { rows: floatRows - (figures ? tall : 0), columns: floatColumns },
-        { rows: floatRows, columns: figures ? floatColumns - figures : 0 })
+      ? placeBubble(line, { rows: floatRows - CRAB_H, columns: floatColumns }, { rows: floatRows, columns: floatColumns - figures })
       : undefined
-    const stage = !inMargin || visitor || peeker || line
-    const cell = inMargin ? resident : null
     const bubble = spot ? (
       <Box borderStyle="round" borderColor={visitor || peeker ? 'warning' : mood.color} paddingX={1} width={spot.width} flexShrink={0}>
         <Text maxLines={spot.lines}>{line}</Text>
       </Box>
     ) : null
-    if (!stage || (inMargin && floatColumns < CRAB_W)) return <Box mono width={CRAB_W}>{cell}</Box>
 
     return (
-      <Box mono width={inMargin ? CRAB_W : 0}>
-        {cell}
+      <Box mono width={0}>
         <Box position="absolute" anchor="above" right={0} flexDirection="column" alignItems="flex-end">
           {spot?.place === 'above' ? bubble : null}
           <Box flexDirection="row" alignItems="flex-end">
@@ -287,7 +348,7 @@ export const register: Register = on => {
             <Box flexDirection="row" alignItems="flex-start" flexShrink={0}>
               {visitor ? crab('dumb', '(°﹃°)') : null}
               {visitor && gap > 0 ? <Box width={gap} height={1} /> : null}
-              {inMargin || alone || (peeker && floatColumns < CRAB_W + peeker.shows) ? null : resident}
+              {alone || (peeker && floatColumns < CRAB_W + peeker.shows) ? null : resident}
               {peeker ? crab('dumb', ' ', peeker.shows) : null}
             </Box>
           </Box>

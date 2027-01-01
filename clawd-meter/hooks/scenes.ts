@@ -111,19 +111,19 @@ export function human(n: number): string {
 }
 
 // ── the speech bubble ─────────────────────────────────────────────────────
-/** How many rows `text` takes at `width`, breaking between words. */
-export function linesAt(text: string, width: number): number {
-  let lines = 1
-  let used = 0
+/** `text` broken between words into rows of at most `width`. */
+export function wrapLines(text: string, width: number): string[] {
+  const lines: string[] = []
   for (const word of text.split(' ')) {
-    const need = used ? used + 1 + word.length : word.length
-    if (used && need > width) {
-      lines += 1
-      used = word.length
-    } else used = need
+    const last = lines[lines.length - 1]
+    if (last !== undefined && last.length + 1 + word.length <= width) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
   }
   return lines
 }
+
+/** How many rows `text` takes at `width`. */
+export const linesAt = (text: string, width: number): number => wrapLines(text, width).length
 
 export type Bubble = { place: 'above' | 'beside'; width: number; lines: number }
 

@@ -197,7 +197,7 @@ def rgba_rows(g, scale):
 
 
 def phone_rows(g):
-    """The 12x8 sprite as 8 strings of palette letters, `.` for see-through."""
+    """A sprite as strings of palette letters, `.` for see-through."""
     return ["".join(c or "." for c in row) for row in g.px]
 
 
@@ -214,6 +214,8 @@ def main():
         (ROOT / "assets" / f"{b}-phone.png").write_bytes(png_bytes(rgba_rows(g12, 16)))
         ts.append(f"  {b}: {{\n    png: '{base64.b64encode(big).decode()}',\n"
                   f"    rows: {phone_rows(g12)},\n  }},")
+
+    detail = [f"  {b}: {phone_rows(grids24[b])}," for b in BANDS]
 
     # the uncle peeking round the right edge: his left 2, 4 and 6 columns
     peek = []
@@ -244,7 +246,9 @@ def main():
             "export type Band = (typeof BANDS)[number]\n"
             "export const SPRITES: Record<Band, { png: string; rows: string[] }> = {\n" + "\n".join(ts) + "\n}\n"
             "/** The left 2, 4 and 6 columns of the dumb sprite, as PNGs. */\n"
-            "export const PEEK: Record<number, string> = {\n" + "\n".join(peek) + "\n}\n")
+            "export const PEEK: Record<number, string> = {\n" + "\n".join(peek) + "\n}\n"
+            "/** The 24x16 sprites, one PALETTE letter a pixel, for the strip to take apart and move. */\n"
+            "export const DETAIL: Record<Band, string[]> = {\n" + "\n".join(detail) + "\n}\n")
     (ROOT / "hooks" / "sprites.ts").write_text(header + body)
     print("wrote", len(BANDS), "sprites;", (ROOT / "hooks" / "sprites.ts").stat().st_size, "bytes of sprites.ts")
 

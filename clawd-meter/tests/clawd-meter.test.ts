@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { brushoffs, linesAt, nudgeFor } from '../hooks/scenes'
+import { BANDS } from '../hooks/sprites'
+import { cacheDial, contextDial, crabPicture, limitDials, span, visitPicture } from '../hooks/strip'
 
 const view = {} as never
 const corner = (over: Record<string, unknown> = {}, rows = 40) => ({
@@ -9,6 +11,24 @@ const corner = (over: Record<string, unknown> = {}, rows = 40) => ({
   viewport: { columns: 45, rows, isFullscreen: true },
   props: { maxColumns: 0, floatRows: 30, floatColumns: 45, isWorking: false, view, ...over },
 }) as const
+const strip = (surface: string, bodyColumns = 100) => ({
+  plugin: 'clawd-meter',
+  component: 'AbovePrompt',
+  surface,
+  viewport: { columns: bodyColumns, rows: 40, isFullscreen: true },
+  props: {
+    hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns, view,
+    scroll: { offset: 0, bodyRows: 20, contentRows: 1 },
+  },
+}) as never
+/** The strip's picture whose words match `alt`. */
+const pictures = async (ui: any, alt: RegExp) => {
+  for (const key of ['dials', 'crab']) {
+    const props = (await ui.find({ type: 'Svg', key }))?.props
+    if (props && alt.test(props.alt)) return props
+  }
+  return undefined
+}
 const line = (text: string | null, rows: number) => ({
   plugin: 'clawd-meter',
   component: 'StatusLine',
@@ -23,7 +43,7 @@ const BOX = [
   '\u001b[90m╰───────────────────────────────────────╯\u001b[0m',
 ].join('\n')
 
-function stubs(on: any, stored: Record<string, unknown> = {}, env: Record<string, string> = {}) {
+function stubs(on: any, stored: Record<string, unknown> = {}, env: Record<string, string> = {}, usage: Record<string, unknown> = {}) {
   const clock = mock.clock(on)
   mock.env(on, env)
   const saved = new Map(Object.entries(stored))
@@ -31,7 +51,7 @@ function stubs(on: any, stored: Record<string, unknown> = {}, env: Record<string
   on('store.set', (_: unknown, e: any) => { saved.set(e.key, e.value); return { value: undefined } })
   on('command.register', () => ({ value: undefined }))
   on('session.start', () => ({ cwd: '/work' }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [], ...usage } }))
   on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
   return { clock, saved }
 }
@@ -40,29 +60,116 @@ const fill = ($: any, percent: number) => $.session.measure({
   context: { tokens: percent * 10_000, window: 1_000_000, percent }, rateLimits: [], changed: ['context'],
 })
 
-test('the crab draws everywhere, with the numbers under him in the desktop app', async ($, on) => {
+test('a terminal gets the corner and no strip; the apps the strip and no corner', async ($, on) => {
   stubs(on)
   await start($)
   await fill($, 21)
-  for (const [surface, props] of [['terminal', {}], ['desktop', { maxColumns: 30, floatColumns: 120 }], ['desktop', { maxColumns: 0 }]] as const) {
-    const ui = await $.ui.mount({ ...corner(props), surface } as never)
-    expect(await ui.find({ type: 'Text', text: '▀' })).toBeDefined()
-    const label = await ui.find({ type: 'Text', text: '21% 210k' })
-    if (surface === 'desktop') expect(label).toBeDefined()
-    else expect(label).toBeUndefined() // the status line has them
+  const terminal = await $.ui.mount({ ...corner(), surface: 'terminal' } as never)
+  expect(await terminal.find({ type: 'Text', text: '▀' })).toBeDefined()
+  await terminal.unmount()
+  const none = await $.ui.mount(strip('terminal'))
+  expect(await none.find({ type: 'Svg' })).toBeUndefined()
+  await none.unmount()
+  for (const surface of ['desktop', 'mobile', 'vscode']) {
+    const ui = await $.ui.mount(strip(surface))
+    expect(await pictures(ui, /Context 21% full, sharp\. Cache/)).toBeDefined()
+    expect(await pictures(ui, /mascot, sharp/)).toBeDefined()
     await ui.unmount()
   }
+  const margin = await $.ui.mount({ ...corner({ maxColumns: 30, floatColumns: 120 }), surface: 'desktop' } as never)
+  expect(await margin.find({ type: 'Text', text: '▀' })).toBeUndefined()
 })
 
-test('he steps out on a short terminal, and only there', async ($, on) => {
+test('he steps out on a short terminal', async ($, on) => {
   stubs(on)
   await start($)
   await fill($, 21)
   const short = await $.ui.mount({ ...corner({}, 16), surface: 'terminal' } as never)
   expect(await short.find({ type: 'Text', text: '▀' })).toBeUndefined()
-  await short.unmount()
-  const app = await $.ui.mount({ ...corner({ maxColumns: 20 }, 16), surface: 'desktop' } as never)
-  expect(await app.find({ type: 'Text', text: '21% 210k' })).toBeDefined()
+})
+
+test('the dials: context, cache, and the limits when there are any', async ($, on) => {
+  const reset = new Date(2 * 3_600_000 + 14 * 60_000).toISOString()
+  const { clock } = stubs(on, {}, {}, {
+    promptCache: { isWarm: true, expiresAt: 42 * 60_000 + 5_000, ttl: '1h', recacheTokens: 330_000 },
+    rateLimits: [{ kind: 'seven_day', percentUsed: 64 }, { kind: 'five_hour', percentUsed: 38.4, resetsAt: reset }],
+  })
+  await start($)
+  await fill($, 33)
+  const ui = await $.ui.mount(strip('desktop'))
+  expect((await pictures(ui, /Context/)).alt)
+    .toBe('Context 33% full, sharp. Cache warm for 42m more of 1h. 5-hour limit 38% used, resets in 2h14. Weekly limit 64% used')
+  await clock.advance(10 * 60_000)
+  expect((await pictures(ui, /Context/)).alt).toMatch(/warm for 32m more/)
+  await clock.advance(33 * 60_000)
+  expect((await pictures(ui, /Context/)).alt).toMatch(/Cache cold: the next message stores 330k tokens again/)
+})
+
+test('the cache dial greys out when cold, and goes red only when that is dear', async () => {
+  const cold = (recacheTokens?: number) => cacheDial({ isWarm: false, ttl: '1h', recacheTokens }, 0)
+  expect(`${cold(40_000).fill} ${cold(330_000).fill} ${cold().fill}`).toBe('0 1 0')
+  expect(cacheDial(undefined, 0).main).toBe('–')
+  const five = (left: number) => cacheDial({ isWarm: true, expiresAt: left, ttl: '5m' }, 0)
+  expect(five(150_000).fill).toBe(0.5)
+  expect(five(50_000).color).not.toBe(five(150_000).color)
+  expect(span(59_000) + span(3_600_000) + span(3 * 86_400_000 + 4 * 3_600_000)).toBe('<1m1h003d4h')
+  // A reading from before the reset says nothing about the new window.
+  expect(limitDials([{ kind: 'five_hour', percentUsed: 97, resetsAt: new Date(1000).toISOString() }], 2000)[0]?.main).toBe('0%')
+  expect(contextDial(12, 120_000, 0).notch).toBeUndefined()
+})
+
+test('on the strip the whole visit is one picture, even on a phone', async ($, on) => {
+  const { clock } = stubs(on)
+  await start($)
+  await fill($, 20)
+  for (const columns of [100, 48]) {
+    const ui = await $.ui.mount(strip('desktop', columns))
+    await fill($, 5)
+    await fill($, 34)
+    const first = await pictures(ui, /uncle says: .*34%/)
+    expect(first).toBeDefined()
+    await clock.advance(9000)
+    expect((await pictures(ui, /uncle says/)).source).toBe(first.source)
+    // Where there is no room beside the dials, they make way.
+    if (columns === 48) expect(await pictures(ui, /Context/)).toBeUndefined()
+    else expect(await pictures(ui, /Context/)).toBeDefined()
+    await clock.advance(20_000)
+    expect(await pictures(ui, /uncle says/)).toBeUndefined()
+    expect(await pictures(ui, /Context/)).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('/crab dials and /crab hide their halves of the strip', async ($, on) => {
+  const { saved } = stubs(on)
+  await start($)
+  await fill($, 10)
+  const ui = await $.ui.mount(strip('desktop'))
+  const crab = (args: string) => $.command.run({ command: 'crab', args } as never)
+  await crab('dials')
+  expect(saved.get('dials')).toBe(false)
+  expect(await pictures(ui, /Context/)).toBeUndefined()
+  expect(await pictures(ui, /mascot/)).toBeDefined()
+  await crab('')
+  expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+  await crab('dials')
+  expect(await pictures(ui, /Context/)).toBeDefined()
+  expect(await pictures(ui, /mascot/)).toBeUndefined()
+})
+
+test('no picture outgrows what the apps accept, and CLAWD_METER_MOTION=0 holds them still', async () => {
+  const long = nudgeFor(33, 34).says
+  for (const resident of BANDS) {
+    for (const moves of [true, false]) {
+      const all = [crabPicture(resident, moves), ...(['say', 'uncle', 'peek'] as const).flatMap(kind =>
+        [130, 320, 560].map(width => visitPicture({ kind, text: long, band: resident }, resident, width, moves)))]
+      for (const { source } of all) {
+        expect(source.length < 131_072 ? 'fits' : source.length).toBe('fits')
+        expect(source.includes('NaN') || source.includes('undefined')).toBe(false)
+        if (!moves) expect(source.includes('<animate')).toBe(false)
+      }
+    }
+  }
 })
 
 test('the uncle barges in once at 33%, talks, and leaves', async ($, on) => {
@@ -184,10 +291,9 @@ test('he gets his line out however few rows there are to float in', async ($, on
 test('called with nothing wrong he brushes you off, walking in or peeking', async ($, on) => {
   const { clock } = stubs(on)
   await start($)
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...corner({ floatRows: 8 }), surface } as never)
+  {
+    const ui = await $.ui.mount({ ...corner({ floatRows: 8 }), surface: 'terminal' } as never)
     for (const { says } of brushoffs(0, 33)) {
-      if (surface === 'desktop') continue
       await $.command.run({ command: 'crab', args: 'uncle' } as never)
       await clock.advance(1300)
       await ui.find({ type: 'Text', text: 'mid-scene' })
