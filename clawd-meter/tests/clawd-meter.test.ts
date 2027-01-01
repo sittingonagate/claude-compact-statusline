@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { clip, deal, equipped, played, seam, uses } from '../hooks/panel'
 import { brushoffs, linesAt, nudgeFor } from '../hooks/scenes'
 import { BANDS } from '../hooks/sprites'
 import { cacheDial, contextDial, crabPicture, limitDials, span, visitPicture } from '../hooks/strip'
@@ -51,10 +52,37 @@ function stubs(on: any, stored: Record<string, unknown> = {}, env: Record<string
   on('store.set', (_: unknown, e: any) => { saved.set(e.key, e.value); return { value: undefined } })
   on('command.register', () => ({ value: undefined }))
   on('session.start', () => ({ cwd: '/work' }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [], ...usage } }))
-  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+  let context: Record<string, unknown> = { window: 1_000_000 }
+  on('session.usage', (_: unknown, e: any) => ({
+    value: {
+      startedAt: 0, rateLimits: [], ...usage,
+      context: { ...context, ...(e.breakdown ? { breakdown: { totalTokens: 82_900 } } : {}) },
+    },
+  }))
+  on('session.measure', (_: unknown, e: any) => { context = e.context; return { changed: e.changed } })
+  on('prompt.suggest', () => ({ isShown: true }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('state.get', { plugin: 'engine' }, () => ({ value: { value: PLUGINS, version: 1 } }))
+  on('command.list', () => ({ value: ['compact', 'brief', 'wrap-up:wrap-up', 'reddit:reddit'].map(name => ({ name, description: '', source: 'plugin' })) }))
   return { clock, saved }
 }
+const PLUGINS = [
+  { name: 'verbatim-recall', scope: 'user', state: 'enabled' }, { name: 'clawd-meter', scope: 'user', state: 'enabled' },
+  { name: 'built-in-thing', scope: 'builtin', state: 'enabled' }, { name: 'asleep', scope: 'user', state: 'disabled' },
+]
+/** A message box: `sees` false for an app that will not say what is in it until it is written to. */
+function messageBox(on: any, text = '', { sees = true, takes = true } = {}) {
+  const box = { text }
+  on('prompt.read', () => ({ value: { text: sees ? box.text : '', cursor: 0 } }))
+  on('prompt.fill', (_: unknown, e: any) => {
+    if (!takes) return { value: { isFilled: false, refusal: 'dialog', text: box.text, cursor: 0 } }
+    box.text = e.mode === 'append' ? box.text + e.text : e.text
+    return { value: { isFilled: true, text: box.text, cursor: box.text.length } }
+  })
+  return box
+}
+const suggest = ($: any, text: string) => $.prompt.suggest({ text, origin: { kind: 'suggestion' } })
 const start = ($: any) => $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
 const fill = ($: any, percent: number) => $.session.measure({
   context: { tokens: percent * 10_000, window: 1_000_000, percent }, rateLimits: [], changed: ['context'],
@@ -339,4 +367,96 @@ test('he gives no percentage until ten short of the wrap point', async () => {
       expect(`${p} ${precise}`).toBe(`${p} ${p >= wrap - 10}`)
     }
   }
+})
+
+test('before the first reply the context dial shows an estimate of what is loaded', async ($, on) => {
+  stubs(on)
+  await start($)
+  const ui = await $.ui.mount(strip('desktop'))
+  expect(await pictures(ui, /Context about 8% full before the first reply/)).toBeDefined()
+  await fill($, 12)
+  expect(await pictures(ui, /Context 12% full, sharp/)).toBeDefined()
+  expect(contextDial(undefined, 0, 33).main).toBe('–')
+})
+
+test('the suggestion is held until used, and is added after the draft', async ($, on) => {
+  stubs(on)
+  const box = messageBox(on, 'first check the save path')
+  await start($)
+  await fill($, 12)
+  const ui = await $.ui.mount(strip('desktop'))
+  expect(await ui.find({ type: 'Button', key: 'held' })).toBeUndefined()
+  await suggest($, 'run the tests')
+  await ($.prompt as any).submit({ text: 'something else first' }) // still held
+  const button = await ui.find({ type: 'Button', key: 'held' }) as any
+  expect(button.props.label).toBe('+ run the tests')
+  await button.props.onPress({})
+  expect(box.text).toBe('first check the save path\nrun the tests')
+  expect(await ui.find({ type: 'Button', key: 'held' })).toBeUndefined()
+  await suggest($, 'commit the change')
+  await ($.prompt as any).submit({ text: 'ok, commit  the change' }) // taken by hand
+  expect(await ui.find({ type: 'Button', key: 'held' })).toBeUndefined()
+})
+
+test('a draft the app would not show is not lost', async ($, on) => {
+  const { saved } = stubs(on)
+  const box = messageBox(on, 'look at the brief', { sees: false })
+  await start($)
+  await fill($, 12)
+  await $.command.run({ command: 'crab', args: 'deck /brief' } as never)
+  expect((saved.get('deck') as any)[0].command).toBe('brief')
+  const ui = await $.ui.mount(strip('desktop'))
+  await (await ui.find({ type: 'Button', key: 'deck-brief' }) as any).props.onPress({})
+  expect(box.text).toBe('/brief look at the brief')
+  box.text = 'first this'
+  await suggest($, 'yes')
+  await (await ui.find({ type: 'Button', key: 'held' }) as any).props.onPress({})
+  expect(box.text).toBe('first this\nyes')
+})
+
+test('a box that refuses leaves the suggestion held', async ($, on) => {
+  stubs(on)
+  const box = messageBox(on, 'mine', { takes: false })
+  await start($)
+  await fill($, 12)
+  const ui = await $.ui.mount(strip('desktop'))
+  await suggest($, 'yes')
+  await (await ui.find({ type: 'Button', key: 'held' }) as any).props.onPress({})
+  expect(box.text).toBe('mine')
+  expect(await ui.find({ type: 'Button', key: 'held' })).toBeDefined()
+})
+
+test('the deck is set by name, kept, and cleared; plugins fill in without a suggestion', async ($, on) => {
+  const { clock, saved } = stubs(on)
+  await start($)
+  await fill($, 12)
+  const ui = await $.ui.mount(strip('desktop'))
+  expect(await ui.find({ type: 'Text', text: 'verbatim-recall, clawd-meter' })).toBeDefined()
+  const run = async (args: string) => (await $.command.run({ command: 'crab', args } as never)).text
+  expect(await run('deck')).toMatch(/^The deck is empty/)
+  expect(await run('deck brief, /wrap-up nope')).toBe('On the deck: /brief /wrap-up. No command called nope.')
+  expect((await ui.find({ type: 'Button', key: 'deck-wrap-up:wrap-up' }) as any).props.label).toBe('/wrap-up')
+  expect(await run('deck nope')).toMatch(/^Nothing changed/)
+  expect((saved.get('deck') as any).length).toBe(2)
+  await suggest($, 'yes')
+  expect(await ui.find({ type: 'Text', text: /verbatim/ })).toBeUndefined()
+  await run('cooked') // he has the floor
+  expect(await ui.find({ type: 'Button' })).toBeUndefined()
+  await clock.advance(10_000)
+  expect(await ui.find({ type: 'Button', key: 'held' })).toBeDefined()
+  expect(await run('deck off')).toBe('The deck is empty.')
+  const narrow = await $.ui.mount(strip('desktop', 40)) // on a row of its own
+  expect(await narrow.find({ type: 'Button', key: 'held' })).toBeDefined()
+  expect(await pictures(narrow, /mascot/)).toBeDefined()
+})
+
+test('the words: seams, commands, names', async () => {
+  expect(JSON.stringify(['', 'do x', 'do x, then '].map(seam))).toBe('["","\\n",""]')
+  expect(played('coldread', '/brief the strip')).toBe('/coldread the strip')
+  expect(played('coldread', '/home/me/brief.md please')).toBe('/coldread /home/me/brief.md please')
+  expect(played('coldread', '')).toBe('/coldread ')
+  expect(clip('run  the\ntests please', 10)).toBe('run the t…')
+  expect(uses('first x\nrun the tests', 'run the tests')).toBe(true)
+  expect(deal(['reddit', 'reddit:reddit', 'x'], ['reddit:reddit']).cards.length).toBe(1)
+  expect(equipped([{ name: 'a', scope: 'user', state: 'failed' }]).join()).toBe('a (failed)')
 })

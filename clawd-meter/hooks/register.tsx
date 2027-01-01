@@ -5,6 +5,7 @@ import {
   DEFAULT_WRAP, PEEK_IN, PEEK_MS, PEEK_OUT, PREVIEW, SAY_MS, STARE_MS, STEP_MS, TALK_MS, WALK_IN, WALK_OUT,
   brushoffs, contextRow, isOurs, levelOf, moodNamed, moodOf, nudgeFor, placeBubble, runsOf,
 } from './scenes'
+import { DECK_MAX, clip, deal, equipped, played, seam, uses, type Card } from './panel'
 import { BANDS, PALETTE, PEEK, SPRITES, type Band } from './sprites'
 import {
   CRAB_PX, PX_PER_CELL, cacheDial, contextDial, crabPicture, dialsPicture, limitDials, visitPicture,
@@ -25,6 +26,8 @@ const SHORT_ROWS = 24
 const GAP_PX = 16
 const STAGE_PX = 300 // a visit needs this much to be worth watching
 const STAGE_MAX_PX = 560
+const PANEL_CELLS = 24 // narrower than this beside the dials, the panel gets a row of its own
+const LOOK_MS = 10_000 // between estimates of a conversation that has had no reply yet
 
 const ASK_PROMPT = (q: string) =>
   'Side question from the user, asked with /ask while you keep working. Answer it directly from ' +
@@ -53,9 +56,47 @@ let ticker: { cancel(): void } | undefined // keeps the strip's clocks honest
 let visit: { act: number; width: number; resident: Band; picture: Picture } | undefined
 let room = 'not drawn yet' // what the corner was last offered, for /crab room
 let stopAct: (() => void) | undefined
+let held: string | undefined // Claude's suggested prompt, kept until it is used or the next one comes
+let deck: Card[] = []
+let early: { at: number; percent?: number; tokens: number } | undefined // what is loaded before the first reply
 
 function plain(md: string): string {
   return md.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Writes in the message box without losing what is there: `text` after the draft, or the whole
+ * draft as `rewrite` gives it back. Not every app lets a draft be read beforehand, but the fill
+ * answers with the box as it then stands, so a draft only seen afterwards is put right.
+ */
+async function write($: EngineInterface, text: string, rewrite: (draft: string) => string): Promise<boolean> {
+  const { text: draft } = await $.prompt.read()
+  const whole = rewrite(draft)
+  const box = whole.startsWith(draft)
+    ? await $.prompt.fill({ text: whole.slice(draft.length), mode: 'append' })
+    : await $.prompt.fill({ text: whole })
+  if (box.isFilled && !draft && box.text.length > text.length && box.text.endsWith(text)) {
+    await $.prompt.fill({ text: rewrite(box.text.slice(0, -text.length)) })
+  }
+  if (!box.isFilled) $.ui.toast('The message box did not take that.')
+  return box.isFilled
+}
+
+/** Estimates what is loaded before any reply, which the usual figures leave out. Local, so free. */
+async function lookAhead($: EngineInterface, now: number) {
+  if (early && now - early.at < LOOK_MS) return
+  const first = !early
+  early = { tokens: 0, ...early, at: now }
+  try {
+    const { context } = await $.session.usage({ breakdown: 'summary' })
+    const used = context.breakdown?.totalTokens
+    if (!used || !context.window) return
+    early = { at: now, tokens: used, percent: (used / context.window) * 100 }
+    $.ui.invalidate('ui.render')
+  } catch {
+    // The dial keeps its dash.
+  }
+  if (first) $.clock.after(LOOK_MS, () => $.ui.invalidate('ui.render')) // servers still connecting then
 }
 
 /** Sets the scene. A `step` of a visit is a terminal's alone: the strip plays it by itself. */
@@ -149,11 +190,12 @@ export const register: Register = on => {
     await $.command.register({
       name: 'crab',
       description: 'Hide or show the mascot, preview a mood, or call the uncle in',
-      argumentHint: `[${BANDS.join(' | ')} | uncle | dials]`,
+      argumentHint: `[${BANDS.join(' | ')} | uncle | dials | deck]`,
       immediate: true,
     })
     hidden = (await $.store.get('hidden')) === true
     dials = (await $.store.get('dials')) !== false
+    deck = ((await $.store.get('deck')) as Card[] | undefined) ?? []
     const { context } = await $.session.usage()
     if (context.percent !== undefined) {
       const p = context.percent
@@ -180,6 +222,24 @@ export const register: Register = on => {
     return result
   })
 
+  // Claude Code's own guess at the next prompt. It still shows dim in the box; this keeps a copy
+  // for when you start typing and it goes.
+  on('prompt.suggest', async ($, e, next) => {
+    if (e.origin.kind === 'suggestion' && e.text.trim()) {
+      held = e.text.trim()
+      if (ticker) $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (held && uses(e.text, held)) {
+      held = undefined
+      if (ticker) $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
   on('command.run', { command: 'ask' }, async ($, e) => {
     const question = e.args.trim()
     if (!question) return { text: 'Usage: /ask <question>' }
@@ -204,8 +264,24 @@ export const register: Register = on => {
 
       return dials ? {} : { text: 'The dials are hidden. /crab dials brings them back.' }
     }
+    if (/^deck\b/.test(word)) {
+      const words = e.args.trim().split(/[\s,]+/).slice(1)
+      const names = deck.map(c => c.label).join(' ')
+      if (!words.length) {
+        return { text: `${names ? `On the deck: ${names}.` : 'The deck is empty.'} /crab deck <names> sets it, up to ${DECK_MAX} commands. /crab deck off clears it.` }
+      }
+      const off = words.length === 1 && words[0]?.toLowerCase() === 'off'
+      const { cards, unknown } = deal(off ? [] : words, (await $.command.list()).map(c => c.name))
+      const missing = unknown.length ? ` No command called ${unknown.join(', ')}.` : ''
+      if (!off && !cards.length) return { text: `Nothing changed.${missing}` }
+      deck = cards.slice(0, DECK_MAX)
+      await $.store.set('deck', deck)
+      $.ui.invalidate('ui.render')
+
+      return { text: `${deck.length ? `On the deck: ${deck.map(c => c.label).join(' ')}.` : 'The deck is empty.'}${cards.length > DECK_MAX ? ` It holds ${DECK_MAX}.` : ''}${missing}` }
+    }
     if (word && word !== 'uncle' && !mood) {
-      return { text: `Usage: /crab hides or shows him. /crab ${BANDS.join(', ')} or uncle shows one off. /crab dials is for the apps.` }
+      return { text: `Usage: /crab hides or shows him. /crab ${BANDS.join(', ')} or uncle shows one off. /crab dials and /crab deck are for the apps.` }
     }
     if (word || hidden) {
       if (hidden) {
@@ -232,20 +308,24 @@ export const register: Register = on => {
 
   // The apps: a strip over the message box, dials on the left and the crab on the right.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface === 'terminal' || e.props.hasSurvey || (hidden && !dials)) return next(e)
+    if (e.surface === 'terminal' || e.props.hasSurvey || (hidden && !dials && !held && !deck.length)) return next(e)
     const { bodyColumns, maxRows } = e.props
     room = `a strip ${bodyColumns} columns wide, ${maxRows} rows at most (${e.surface})`
     // Time passes on two of the dials whether or not anything happens.
     ticker ??= $.clock.every(60_000, () => $.ui.invalidate('ui.render'))
 
-    const { Box, Svg } = $.ui.resolve(e)
-    const p = await read($, percent)
-    const used = await read($, tokens)
+    const { Box, Button, Svg, Text } = $.ui.resolve(e)
     const usage = await $.session.usage()
     const now = await $.clock.now()
+    const fresh = usage.context.percent === undefined // no reply yet, so nothing measured
+    if (fresh) void lookAhead($, now)
+    else early = undefined
+    const known = fresh ? early?.percent : await read($, percent)
+    const p = known ?? 0
+    const used = fresh ? (early?.tokens ?? 0) : await read($, tokens)
     const width = Math.floor(bodyColumns * PX_PER_CELL)
     const left = dials
-      ? dialsPicture([contextDial(p, used, wrapAt), cacheDial(usage.promptCache, now), ...limitDials(usage.rateLimits, now)])
+      ? dialsPicture([contextDial(known, used, wrapAt, fresh), cacheDial(usage.promptCache, now), ...limitDials(usage.rateLimits, now)])
       : undefined
     const draw = (key: string, pic: Picture, scale: number) => (
       <Svg key={key} source={pic.source} alt={pic.alt} width={Math.floor(pic.width * scale)} height={Math.floor(pic.height * scale)} />
@@ -269,12 +349,44 @@ export const register: Register = on => {
     const wide = (left && !alone ? left.width + GAP_PX : 0) + (right?.width ?? 0)
     const scale = Math.min(1, width / wide)
 
-    return (
+    // Between the two: the suggestion if there is one, else what is plugged in, over the deck.
+    // A visit has that room to itself.
+    const spare = Math.floor((width - wide - GAP_PX) / PX_PER_CELL)
+    const beside = spare >= PANEL_CELLS
+    const cells = beside ? spare : bodyColumns
+    const plugged = held ? [] : equipped((await $.state.get({ plugin: 'engine', key: 'plugins' } as const)).value)
+    const take = held
+    const panel = !act && (take || plugged.length || deck.length) ? (
+      <Box flexDirection="column" alignSelf={beside ? 'center' : 'auto'} gap="xs" width={cells} flexShrink={1}>
+        {take ? (
+          <Button
+            key="held"
+            label={`+ ${clip(take, cells - 6)}`}
+            onPress={async () => {
+              if (!(await write($, take, draft => draft + seam(draft) + take))) return
+              if (held === take) held = undefined
+              $.ui.invalidate('ui.render')
+            }}
+          />
+        ) : plugged.length ? <Text dimColor maxLines={deck.length ? 2 : 4}>{plugged.join(', ')}</Text> : null}
+        {deck.length ? (
+          <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+            {deck.map(card => (
+              <Button key={`deck-${card.command}`} label={card.label} dimColor onPress={async () => { await write($, `/${card.command} `, draft => played(card.command, draft)) }} />
+            ))}
+          </Box>
+        ) : null}
+      </Box>
+    ) : null
+
+    const row = (
       <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" width={bodyColumns}>
         {left && !alone ? draw('dials', left, scale) : <Box />}
+        {beside ? panel : null}
         {right ? draw('crab', right, scale) : null}
       </Box>
     )
+    return panel && !beside ? <Box flexDirection="column" gap="xs" width={bodyColumns}>{panel}{row}</Box> : row
   })
 
   // The corner, in a terminal: a crab floating over the bottom right of the conversation,

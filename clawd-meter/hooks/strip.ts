@@ -54,11 +54,15 @@ export function span(ms: number): string {
   return `${Math.floor(m / 1440)}d${Math.floor((m % 1440) / 60)}h`
 }
 
-export function contextDial(p: number, tokens: number, wrap: number): Dial {
+/** `guess`: the figure is an estimate of what is loaded before the first reply. */
+export function contextDial(p: number | undefined, tokens: number, wrap: number, guess = false): Dial {
+  const notch = wrap > 0 ? wrap / 100 : undefined
+  if (p === undefined) return { label: 'context', fill: 0, color: GREY, main: '–', notch, alt: 'Context: not measured yet' }
   const { band } = moodOf(p)
+  const full = `${guess ? '~' : ''}${Math.round(p)}%`
   return {
-    label: 'context', fill: p / 100, color: MOOD[band], main: `${Math.round(p)}%`, sub: tokens > 0 ? human(tokens) : undefined,
-    notch: wrap > 0 ? wrap / 100 : undefined, alt: `Context ${Math.round(p)}% full, ${band}`,
+    label: 'context', fill: p / 100, color: MOOD[band], main: full, sub: tokens > 0 ? human(tokens) : undefined, notch,
+    alt: guess ? `Context about ${Math.round(p)}% full before the first reply` : `Context ${full} full, ${band}`,
   }
 }
 

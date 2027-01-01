@@ -38,7 +38,19 @@ The desktop app has no status line, so there the numbers are dials over the mess
 
 A cold cache is grey under 150k tokens, where it hardly matters, and a full red ring above that.
 The two limits appear once Claude Code has a reading for them, so not without a subscription.
-The figures are Claude Code's own, and reading them costs nothing.
+The figures are Claude Code's own, and reading them costs nothing. Before the first reply there is
+no figure for the context yet, so the dial shows an estimate of what is already loaded, such as `~8%`.
+
+Between the dials and the mascot:
+
+- **Claude's suggested prompt**, the grey one in the empty message box, is held here when you start
+  typing and it disappears. Press it to add it to the end of what you wrote, on a line of its own, or
+  on the same line if you left a space there. It stays until you use it or the next one comes.
+- **The deck**: up to six slash commands as buttons, set with `/crab deck brief wrap-up`. Pressing
+  one puts the command in front of what you wrote.
+- **Your plugins**, listed when nothing is suggested. One that failed to load says so.
+
+None of these buttons sends anything: you still press Enter. They make way while he or the uncle is talking.
 
 On a narrow window everything shrinks to fit, and the dials make way while the uncle is in.
 Claude Code's types offer the same spot to the mobile app and VS Code, so the strip is drawn
@@ -66,6 +78,7 @@ or the context dial in the desktop app.
 | `/crab sharp`, `coasting`, `foggy`, `cooked`, `dumb` | Shows that mood for a few seconds |
 | `/crab uncle` | Calls the uncle in. With nothing wrong he brushes you off, sometimes without coming all the way in; past the wrap point he means it. |
 | `/crab dials` | Hides the dials in the apps, or brings them back. Remembered too. |
+| `/crab deck <names>` | Puts those commands on the strip as buttons, in that order. The last part of a plugin's command is enough: `wrap-up` for `/wrap-up:wrap-up`. `/crab deck` lists them, `/crab deck off` clears them. |
 | `/crab room` | Says how much room he is given, for when something does not show |
 | `/ask <question>` | A side question while Claude keeps working, answered in the conversation. It forks the session at low effort and counts toward your usage. |
 
@@ -106,7 +119,7 @@ Answer `y` to add the marketplace, then pick a scope (user is first).
 
 The sprites are drawn in code in `tools/make_sprites.py` (standard library only). Change them
 there and run `python3 tools/make_sprites.py`. That rebuilds `assets/*.png`, `assets/preview.png`
-and `hooks/sprites.ts`. What he and the uncle say, and the uncle's walk, are in `hooks/scenes.ts`. The dials and how he moves in the apps are in `hooks/strip.ts`.
+and `hooks/sprites.ts`. What he and the uncle say, and the uncle's walk, are in `hooks/scenes.ts`. The dials and how he moves in the apps are in `hooks/strip.ts`, the words of the panel between them in `hooks/panel.ts`.
 
 Tests: `claude plugin test` in this folder.
 
